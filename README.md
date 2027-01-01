@@ -24,6 +24,7 @@ external_components:
 
 ## Requirements
 
+- **ESPHome 2026.12 or newer.**
 - **Home Assistant 2025.x or newer**, for action responses in the ESPHome integration. Older
   versions silently never reply.
 - The device adopted in the ESPHome integration, with **"Allow the device to perform Home
@@ -369,7 +370,8 @@ ESPHome has no LVGL `chart` widget as of 2026.8, which is why these exist.
 - **Backfilled buckets win** where a live bucket already exists. Home Assistant's statistics
   come from the full sample stream; the device's live bucket from whatever it happened to see.
 - **Two Home Assistant instances** connected to one device both push states, so live samples
-  arrive twice — harmless to a time-weighted mean. History is requested from one of them.
+  arrive twice — harmless to a time-weighted mean. Both are asked for history, and
+  the first reply is used.
 - **Units.** Statistics come back in the entity's *stored* unit; live pushes in its *display*
   unit. If you have changed an entity's display unit in Home Assistant, the two differ and the
   join shows a step. There is no unit metadata in the reply to detect this automatically.
@@ -388,11 +390,9 @@ implementation into every `ha_history` build, and vice versa.
 It exists at all because ESPHome's built-in `homeassistant.action` has four properties that are
 fine for a button press and not for scheduled, unattended use:
 
-- It registers its response callback **before** sending, and the server-side send returns
-  `void`. Home Assistant subscribes to actions shortly *after* authenticating, so a call fired
-  at boot is dropped — and its callback is already registered. This sends to one client through
-  the per-connection call, which returns `false` in exactly that window, and registers nothing
-  until a send is accepted.
+- Home Assistant subscribes to actions shortly *after* authenticating, so a call fired at boot
+  fails with "Not sent", and trying again is left to you. This registers nothing until the API
+  server reports that a subscribed client took the request, and retries until one does.
 - Registered callbacks are erased only by a matching reply. There is no timeout and no removal
   API, so an unanswered call leaks its callback forever. This holds its own deadline and a
   `weak_ptr`, so late replies are ignored and absent ones are bounded.

@@ -67,13 +67,13 @@ bool ActionClient::send(const ActionRequest &req, const char *what, ReplyCb on_r
   const uint32_t call_id = ActionClient::call_id_next_++;
 
   api::HomeassistantActionRequest msg;
-  msg.service = StringRef(req.action);
+  msg.service = ProgmemStringRef(StringRef(req.action));
   auto fill = [](auto &dest, const std::vector<std::pair<const char *, std::string>> &src) {
     dest.init(src.size());
     for (const auto &kv : src) {
       auto &m = dest.emplace_back();
-      m.key = StringRef(kv.first);
-      m.value = StringRef(kv.second);
+      m.key = ProgmemStringRef(StringRef(kv.first));
+      m.value = ProgmemStringRef(StringRef(kv.second));
     }
   };
   fill(msg.data, req.data);
@@ -84,20 +84,12 @@ bool ActionClient::send(const ActionRequest &req, const char *what, ReplyCb on_r
   if (!req.response_template.empty())
     msg.response_template = StringRef(req.response_template);
 
-  // One client, and only one that has subscribed to actions. False from every
-  // client means Home Assistant has not subscribed yet on this connection:
-  // nothing was sent, so nothing is registered and nothing can leak.
-  bool sent = false;
-  unsigned clients = 0;
-  for (auto &client : api::global_api_server->active_clients()) {
-    clients++;
-    if (client->send_homeassistant_action(msg)) {
-      sent = true;
-      break;
-    }
-  }
-  if (!sent) {
-    ESP_LOGV(this->tag_, "%s: %u API client(s), none subscribed to actions yet", what, clients);
+  // False means Home Assistant has not subscribed to actions yet on this
+  // connection: nothing was sent, so nothing is registered and nothing can leak.
+  // The per-connection send does not check the subscription (since ESPHome
+  // 2026.12), and Home Assistant drops a request that arrives before it.
+  if (!api::global_api_server->send_homeassistant_action(msg)) {
+    ESP_LOGV(this->tag_, "%s: no API client has subscribed to actions yet", what);
     this->note_probe_failure_(millis());
     return false;
   }
@@ -116,7 +108,7 @@ bool ActionClient::send(const ActionRequest &req, const char *what, ReplyCb on_r
   // dropped. Home Assistant's reply still erases the registry entry, so only a
   // reply that never arrives leaves one behind.
   std::weak_ptr<Pending> weak = p;
-  api::global_api_server->register_action_response_callback(call_id, [this, weak](const api::ActionResponse &r) {
+  api::global_api_server->register_action_response_callback(call_id, true, [this, weak](const api::ActionResponse &r) {
     auto sp = weak.lock();
     if (sp == nullptr || this->pending_ != sp)
       return;
