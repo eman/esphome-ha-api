@@ -15,13 +15,11 @@
 // that make it unusable for scheduled, unattended use. This class exists to fix
 // all four, once, for whatever sits on top:
 //
-//  * `HomeAssistantServiceCallAction::play()` registers its response callback
-//    BEFORE sending, and `APIServer::send_homeassistant_action()` returns void.
-//    Home Assistant subscribes to actions shortly AFTER authenticating, so a
-//    call fired at boot is dropped - and its callback is already registered.
-//    Here, the per-client `APIConnection::send_homeassistant_action()` returns
-//    false in exactly that window, so nothing is registered until a send was
-//    accepted, and `send()` returning false simply means "try again shortly".
+//  * Home Assistant subscribes to actions shortly AFTER authenticating, so a
+//    call fired at boot fails with "Not sent" and is not tried again. Here,
+//    nothing is registered until `APIServer::send_homeassistant_action()` says a
+//    subscribed client took the request, and `send()` returning false simply
+//    means "try again shortly".
 //
 //  * Registered callbacks are erased only by a matching reply. There is no
 //    timeout and no removal API, so an unanswered call leaks its callback
@@ -120,8 +118,8 @@ class ActionClient {
   /// expires the in-flight request.
   void loop();
 
-  /// Sends to the first API client that has subscribed to Home Assistant
-  /// actions.
+  /// Sends to every API client that has subscribed to Home Assistant actions;
+  /// the first reply is used.
   ///
   /// Returns false when no connected client has subscribed yet - nothing was
   /// sent, nothing was registered, and the caller should retry in a second or
@@ -159,6 +157,7 @@ class ActionClient {
   };
 
   void fail_pending_(FailReason reason);
+  void fail_disconnected_(uint32_t now_ms);
   void note_probe_failure_(uint32_t now_ms);
 
   const char *tag_;

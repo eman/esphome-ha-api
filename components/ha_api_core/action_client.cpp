@@ -36,14 +36,7 @@ void ActionClient::loop() {
 
     if (!connected) {
       this->disconnected_ms_ = now_ms;
-      if (this->pending_ != nullptr) {
-        // A connection that dies moments after we asked is the signature of a
-        // reply that exceeded the API frame limit. Telling the two apart
-        // matters: the caller must back off hard for one and may retry the
-        // other, and re-asking after a too-large reply is a flap loop.
-        const bool right_after = now_ms - this->pending_->sent_ms < TOO_LARGE_WINDOW_MS;
-        this->fail_pending_(right_after ? FailReason::TOO_LARGE : FailReason::DISCONNECTED);
-      }
+      this->fail_disconnected_(now_ms);
       if (this->on_api_change_)
         this->on_api_change_(false, 0);
     } else {
@@ -112,6 +105,12 @@ bool ActionClient::send(const ActionRequest &req, const char *what, ReplyCb on_r
     auto sp = weak.lock();
     if (sp == nullptr || this->pending_ != sp)
       return;
+    // Not from Home Assistant: the API server fails every pending call with this
+    // when its last subscribed client goes, before loop() sees the disconnect.
+    if (!r.is_success() && r.get_error_message() == "Disconnected") {
+      this->fail_disconnected_(millis());
+      return;
+    }
     this->pending_.reset();
     sp->on_reply(r);
   });
@@ -128,6 +127,17 @@ void ActionClient::note_probe_failure_(uint32_t now_ms) {
              "nothing can be requested until one does",
              (unsigned) ((now_ms - this->probe_fail_since_ms_) / 1000));
   }
+}
+
+void ActionClient::fail_disconnected_(uint32_t now_ms) {
+  if (this->pending_ == nullptr)
+    return;
+  // A connection that dies moments after we asked is the signature of a reply
+  // that exceeded the API frame limit. Telling the two apart matters: the caller
+  // must back off hard for one and may retry the other, and re-asking after a
+  // too-large reply is a flap loop.
+  const bool right_after = now_ms - this->pending_->sent_ms < TOO_LARGE_WINDOW_MS;
+  this->fail_pending_(right_after ? FailReason::TOO_LARGE : FailReason::DISCONNECTED);
 }
 
 void ActionClient::fail_pending_(FailReason reason) {
