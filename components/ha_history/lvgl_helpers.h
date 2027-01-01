@@ -68,6 +68,9 @@ inline size_t line_points(const HaHistorySensor *s, lv_point_precise_t *pts, siz
   return n;
 }
 
+// ESPHome compiles in only the LVGL widgets a config uses, and this header is in
+// every build with an `lvgl:` block.
+#if LV_USE_CANVAS
 /// Filled-area sparkline into a transparent (ARGB8888) canvas.
 ///
 /// Writes the draw buffer directly: lv_canvas_set_px() costs tens of
@@ -139,6 +142,7 @@ inline void sparkline(lv_obj_t *canvas, const HaHistorySensor *s, uint32_t rgb, 
   }
   lv_obj_invalidate(canvas);
 }
+#endif  // LV_USE_CANVAS
 
 }  // namespace lvgl
 }  // namespace ha_history

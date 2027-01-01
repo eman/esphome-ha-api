@@ -43,6 +43,23 @@ api:
 
 logger:
 
+# LVGL with no canvas widget: lvgl_helpers.h has to build without canvas support.
+esp_ldo:
+  - channel: 3
+    voltage: 2.5V
+
+display:
+  - platform: mipi_dsi
+    model: JC1060P470
+    reset_pin: GPIO5
+    update_interval: never
+    auto_clear_enabled: false
+
+lvgl:
+  widgets:
+    - label:
+        text: CI
+
 external_components:
   - source: github://eman/esphome-ha-api
 
